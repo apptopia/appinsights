@@ -40,12 +40,11 @@ repositories {
 **Add the following dependencies to your project:**
 
 ```
-implementation 'com.appinsights:appinsights:1.0.1' // primary SDK
+implementation 'com.appinsights:appinsights:latest.version' // primary SDK
  
 // dependencies
 implementation 'android.work:work-runtime-ktx:2.7.1' 
 implementation 'androidx.core:core-ktx:1.10.1'
-implementation 'com.google.android.gms:play-services-ads-identifier:18.2.0'
 ```
 
 
@@ -61,23 +60,30 @@ PanelSDK.init(
     applicationContext,
     partnerId,    // Provided by our business unit
     partnerKey,   // Provided by our business unit
+    consent       // User consent for data collection
 )
 
 ```
 
-### UserId
-Often, the unique user ID isn't available early in the app's lifecycle, so you can share it with the SDK when you're ready. Simply call `PanelSDK.setUserId(id)`
+
+If the user changes their consent during app usage, you must notify the SDK. Call this method every time the consent status changes.
+```
+import com.appinsights.PanelSDK
+
+PanelSDK.setConsent(
+    consent:Boolean
+)
+
+```
 
 
 ### **Best Practices for Initialization**
 
 * Initialize Early: Call PanelSDK.init() as early as possible in your application lifecycle, preferably in Application.onCreate()
 
-* Handle Permissions: Request `PACKAGE_USAGE_STATS` permission before initialization to ensure smooth operation
+* Handle Permissions: Implement the `PACKAGE_USAGE_STATS` permission request in accordance with Google platform guidelines. 
 
-* Verify Installation: Always check the return state using `PanelSDK.getState()` after initialization
-
-* Device ID Management: Implement a reliable method to generate and persist the deviceId, preferably using GAID (Google Advertising ID)
+* Verify Installation: Optionally check the return state using `PanelSDK.getState()` after initialization
 
 * Error Recovery: Implement validation of arguments before calling init  
 
@@ -98,29 +104,17 @@ Monitor the SDK's state using PanelSDK.getState(), which returns a PanelSDKState
 
 ```
 data class PanelSDKState(
-    val initCompleted: Boolean,     // SDK initialization status
-    val jobScheduled: Boolean,      // Background job scheduling status
-    val permissionAcquired: Boolean // Required permissions status
+    val initCompleted: Boolean,      // SDK initialization status
+    val jobScheduled: Boolean,       // Background job scheduling status
+    val permissionAcquired: Boolean, // Required permissions status
+    val version: String,             // SDK library version
+    val consent: Boolean             // Current user consent status
 )
 
 ```
 
-For successful operation, all properties should return true.
+For successful operation, all bullean properties should return true.
 
-## **Backend API Integration Testing\<Todo\>**
-
-Monitor device statistics through our REST API:
-
-```
-#Proposed / Todo 
-GET <https://api.example.com/getStats?partnerId=123&deviceId=543>
-
-Response:
-{
-    "lastDataDelivered": "timestamp",
-    "lastHeartbeat": "timestamp"
-}
-```
 
 **Legal & License Information**
 
