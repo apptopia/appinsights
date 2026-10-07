@@ -1,0 +1,4 @@
+# AppInsights Unity bridge: only needed when Minify is enabled in Player Settings.
+# Unity reaches the bridge through JNI reflection, so R8 would otherwise strip it.
+# Everything the bridge calls in the SDK is kept automatically through these references.
+-keep class appinsights.unity.AppInsightsBridge { public *; }

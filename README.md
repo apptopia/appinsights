@@ -49,6 +49,11 @@ implementation 'androidx.core:core-ktx:1.10.1'
 
 
 
+### **Flutter and Unity**
+
+* Flutter: see the plugin in [`flutter/appinsights`](flutter/appinsights) and its example app.
+* Unity: see the sample project in [`unity/appinsights_sample`](unity/appinsights_sample) (C# facade + Java bridge + Gradle templates).
+
 ## **Implementation**
 
 Initialize the SDK at application launch by calling PanelSDK.init() in your application's onCreate() method:
