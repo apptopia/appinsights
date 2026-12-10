@@ -7,6 +7,10 @@ import android.util.Log;
 
 import com.appinsights.PanelSDK;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
 /**
  * Static Java entry points for Unity's AndroidJavaClass. Each method takes the Context that
  * Unity passes in (the current Activity), switches to the application context and forwards the
@@ -19,9 +23,54 @@ public final class AppInsightsBridge {
 
     private AppInsightsBridge() {}
 
-    /** Initializes the SDK. Call once per process start, as early as possible. */
-    public static void init(Context context, String partnerId, String partnerKey, boolean consent) {
-        PanelSDK.INSTANCE.init(context.getApplicationContext(), partnerId, partnerKey, consent);
+    /**
+     * Initializes the SDK with the partner config file Apptopia issued for this app, read from the
+     * APK's assets. Unity copies everything under Assets/StreamingAssets into the APK's assets
+     * folder, so a file at Assets/StreamingAssets/panel_config.bin is opened here as
+     * "panel_config.bin". Call once per process start, as early as possible.
+     *
+     * The SDK verifies the file synchronously and throws IllegalArgumentException when it rejects
+     * it (application id not listed, file altered or truncated, file needs a newer SDK). That
+     * exception is caught here and its reason returned, so C# gets a value instead of an
+     * AndroidJavaException.
+     *
+     * @return null when the SDK accepted the file, otherwise the rejection reason.
+     */
+    public static String init(Context context, String configAssetName, boolean consent) {
+        Context app = context.getApplicationContext();
+        InputStream config;
+        try {
+            config = app.getAssets().open(configAssetName);
+        } catch (IOException e) {
+            String reason = "config asset '" + configAssetName + "' not found in the APK: " + e;
+            Log.e(TAG, "init: " + reason);
+            return reason;
+        }
+        return initWith(app, config, consent);
+    }
+
+    /**
+     * Same as {@link #init(Context, String, boolean)} with the file's bytes passed in directly, for
+     * hosts that bundle it some other way (a TextAsset with the .bytes extension, an asset bundle,
+     * a build that splits StreamingAssets into an OBB).
+     */
+    public static String initWithBytes(Context context, byte[] config, boolean consent) {
+        if (config == null) {
+            Log.e(TAG, "init: config bytes are null");
+            return "config bytes are null";
+        }
+        return initWith(context.getApplicationContext(), new ByteArrayInputStream(config), consent);
+    }
+
+    private static String initWith(Context app, InputStream config, boolean consent) {
+        try {
+            // The SDK reads the stream to the end and closes it.
+            PanelSDK.INSTANCE.init(app, config, consent);
+            return null;
+        } catch (IllegalArgumentException e) {
+            // Already logged by the SDK (tag PanelSDK); the reason is also in getConfigError().
+            return e.getMessage() != null ? e.getMessage() : e.toString();
+        }
     }
 
     /** Reports a consent change. Requires init() to have been called first. */
@@ -42,6 +91,23 @@ public final class AppInsightsBridge {
     /** Current SDK state serialized as JSON. */
     public static String getStateJson(Context context) {
         return String.valueOf(PanelSDK.INSTANCE.getState(context.getApplicationContext()).toJson());
+    }
+
+    /**
+     * Why the last init() rejected its config file, or null. Not part of getStateJson(): the SDK keeps
+     * it out of the state it serializes.
+     */
+    public static String getConfigError(Context context) {
+        return PanelSDK.INSTANCE.getState(context.getApplicationContext()).getConfigError();
+    }
+
+    /**
+     * True once this process has loaded a verified config file (from init() or from the copy a
+     * previous launch stored). Stays true when a later init() rejects a new file: the SDK keeps
+     * running on the file it last accepted.
+     */
+    public static boolean isConfigValid(Context context) {
+        return PanelSDK.INSTANCE.getState(context.getApplicationContext()).getConfigValid();
     }
 
     /**

@@ -1,6 +1,6 @@
 # AppInsights SDK — Unity sample
 
-A minimal Unity project that shows how to call the **AppInsights (PanelSDK) Android SDK** from C#.
+A minimal Unity project that shows how to call the **AppInsights (PanelSDK) Android SDK 1.2.3** from C#.
 It is a demo of the integration steps, not a product: one scene, a few buttons, an on-screen log.
 
 The SDK is Android-only. On other platforms and in the Unity Editor every call is a logged no-op.
@@ -9,12 +9,12 @@ The SDK is Android-only. On other platforms and in the Unity Editor every call i
 
 | Button / event | C# call | What happens natively |
 |---|---|---|
-| App start (`Awake`) | `AppInsights.Init(partnerId, partnerKey, consent)` | `PanelSDK.init(...)` |
+| App start (`Awake`) | `AppInsights.Init(consent)` | `PanelSDK.init(context, <StreamingAssets/panel_config.bin>, consent)` |
 | Consent toggle | `AppInsights.SetConsent(bool)` | `PanelSDK.setConsent(...)` |
 | *Is usage access granted?* | `AppInsights.IsPermissionGranted()` | `PanelSDK.isPermissionGranted(...)` |
 | *Open Usage Access settings* | `AppInsights.OpenUsageAccessSettings()` | starts `Settings.ACTION_USAGE_ACCESS_SETTINGS` |
 | App regains focus / *Record permission update* | `AppInsights.RecordPermissionUpdate()` | `PanelSDK.recordPermissionUpdate(...)` |
-| *Get state* | `AppInsights.GetStateJson()` | `PanelSDK.getState(...).toJson()` |
+| *Get state* | `AppInsights.GetStateJson()`, `IsConfigValid()`, `GetConfigError()` | `PanelSDK.getState(...)` |
 
 Data collection and upload are scheduled by the SDK itself (WorkManager). Nothing else is required.
 
@@ -24,15 +24,17 @@ Data collection and upload are scheduled by the SDK itself (WorkManager). Nothin
   Gradle templates below). Android Build Support module installed.
 * Android **Minimum API Level 24** or higher.
 * Internet access at build time: Gradle downloads the SDK from `https://repo.apptopia.com/maven`.
-* Partner ID and partner key from Apptopia. Put them in `Assets/Sample/AppInsightsSample.cs`
-  (`PartnerId` / `PartnerKey`). Never commit real keys to a public repository.
-* The package name is Unity's default, `com.DefaultCompany.appinsights_sample`. Change it in
-  *Player > Android > Other Settings* if you want a different one.
+* The **partner config file** Apptopia issues for your package name (a small binary file; since SDK
+  1.1.0 it replaces the partner ID and key strings). Copy it to
+  `Assets/StreamingAssets/panel_config.bin`. It is a credential: `.gitignore` keeps it out of this
+  repository, keep it out of any public one.
+* The package name is Unity's default, `com.DefaultCompany.appinsights_sample`. The config file must
+  list it. If you change it in *Player > Android > Other Settings*, ask for a file that lists the new one.
 
 ## Run the sample
 
 1. Open `unity/appinsights_sample` in Unity Hub.
-2. Set your partner credentials in `Assets/Sample/AppInsightsSample.cs`.
+2. Copy your config file to `Assets/StreamingAssets/panel_config.bin`.
 3. *File > Build Profiles* (or *Build Settings*), switch to **Android**, *Build and Run* on a device.
    Or build headlessly (the menu item *AppInsights > Build sample APK* does the same):
 
@@ -42,7 +44,8 @@ Data collection and upload are scheduled by the SDK itself (WorkManager). Nothin
    ```
 4. On the device: toggle consent on, tap **Open Usage Access settings**, allow usage access for the
    sample app, return to the app. Tap **Get state**. A working setup shows
-   `initCompleted`, `jobScheduled`, `permissionAcquired` and `consent` all `true` and `version` `1.0.10`.
+   `initCompleted`, `jobScheduled`, `permissionAcquired`, `consent` and `configValid` all `true`,
+   `version` `1.2.3` and `configError=none`. A rejected file shows its reason in red at the top.
 
 ## Add the SDK to your own Unity project
 
@@ -51,6 +54,10 @@ Data collection and upload are scheduled by the SDK itself (WorkManager). Nothin
 Copy `Assets/AppInsights` into your project's `Assets` folder. It contains the C# facade
 (`Runtime/AppInsights.cs`), the Java bridge (`Plugins/Android/AppInsightsBridge.java`) and an optional
 editor helper. See `Assets/AppInsights/README.md`.
+
+Copy the partner config file to `Assets/StreamingAssets/panel_config.bin` (create the folder if needed;
+Unity packs it into the APK's `assets`). The file is bound to your package name(s): tell Apptopia every
+package name you build, including development variants.
 
 ### 2. Add the Maven repository and dependencies (Gradle templates)
 
@@ -73,13 +80,16 @@ dependencies. Unity does this through *Gradle templates*:
 
    ```groovy
    // AppInsights SDK - begin
-   implementation 'com.appinsights:appinsights:1.0.10'
-   // The SDK's POM declares no dependencies; these are its runtime requirements.
-   implementation 'androidx.work:work-runtime-ktx:2.7.1'
-   implementation 'androidx.core:core-ktx:1.10.1'
-   implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+   implementation '<your group>:appinsights:1.2.3'
    // AppInsights SDK - end
    ```
+
+   Apptopia publishes the SDK under a Maven group per partner and tells you yours (the sample uses
+   the default, `com.appinsights`). That one line is all: the SDK's POM brings WorkManager, Kotlin
+   coroutines, `core-ktx`, Google's Play Integrity library and the Kotlin stdlib transitively. If your
+   project still has the old monolithic `com.google.android.play:core` (some older Google Play plugins
+   for Unity add it), move to its split successors first; it clashes with Play Integrity's
+   `core-common` with duplicate-class errors.
 
 The two files shipped in this sample's `Assets/Plugins/Android` are exactly the Unity 6000.3.25f1
 templates plus these blocks. Do not copy them into a project that uses a different Unity version;
@@ -90,7 +100,7 @@ generate your own templates as described and paste the marked blocks instead.
 If **Minify** is enabled for your Android build, enable **Custom Proguard File** in Publishing Settings
 and add the one rule from `Assets/Plugins/Android/proguard-user.txt` to the generated file. Unity reaches
 the Java bridge only through JNI reflection, so without it R8 strips the bridge. Nothing else is needed:
-the SDK classes are kept through the bridge's own references.
+the SDK ships its own keep rules in its AAR.
 
 ### 4. Initialize and handle consent
 
@@ -98,7 +108,13 @@ the SDK classes are kept through the bridge's own references.
 void Awake()
 {
     // Once per launch, as early as possible. Pass the user's current consent decision.
-    AppInsights.Init("PUT_YOUR_PARTNER_ID", "PUT_YOUR_KEY", consent: userHasConsented);
+    string error = AppInsights.Init(consent: userHasConsented);   // reads StreamingAssets/panel_config.bin
+    if (error != null)
+    {
+        // The SDK rejected the config file, e.g. "APP_ID_MISMATCH: issued for [...], host application id is ...".
+        // Also logged as an error. Whether a file is accepted depends only on the file, the package name and
+        // the SDK version, never on the device: launch every build variant once before you release it.
+    }
 }
 
 void OnConsentChanged(bool consent)
@@ -111,9 +127,15 @@ void OnConsentChanged(bool consent)
 Calls are safe to make from Unity's main thread only. They return immediately and never throw; the
 SDK does its work on a background thread, so `GetStateJson()` may lag a moment behind a call.
 
-Persist the consent decision yourself (the sample uses `PlayerPrefs`). Calling `Init` again with the
-same credentials refreshes the SDK's consent flag, so passing a stale `false` on the next launch
-would withdraw consent.
+Other ways to hand over the file: `AppInsights.Init(consent, "other_name.bin")` for a different name
+under StreamingAssets, or `AppInsights.Init(consent, bytes)` with the file's bytes, e.g. from a
+`TextAsset` (rename the file to `panel_config.bytes` and pass `textAsset.bytes`). Use the bytes form if
+your build turns on *Split Application Binary*, which moves StreamingAssets out of the APK.
+
+Persist the consent decision yourself (the sample uses `PlayerPrefs`). A repeat `Init` refreshes the
+SDK's consent flag, so passing a stale `false` on the next launch would withdraw consent. Since SDK 1.2.3
+the SDK assumes no consent until you give it, through `Init` or a later `SetConsent` (a `SetConsent`
+before the first `Init` is ignored).
 
 ### 5. Usage access permission
 
@@ -132,6 +154,9 @@ void OnApplicationFocus(bool hasFocus)
 }
 ```
 
+`RecordPermissionUpdate` is safe to call on every focus change: since 1.2.3 the SDK records only a
+change of the Usage access state.
+
 Explain to the user why you ask for it, and declare the permission in the Google Play Console as
 required by Play policy.
 
@@ -140,15 +165,19 @@ required by Play policy.
 `AppInsights.GetStateJson()` returns, for example:
 
 ```json
-{"initCompleted":true,"jobScheduled":true,"permissionAcquired":true,"version":"1.0.10","consent":true}
+{"initCompleted":true,"jobScheduled":true,"permissionAcquired":true,"version":"1.2.3","consent":true}
 ```
+
+and `AppInsights.IsConfigValid()` returns `true` with `AppInsights.GetConfigError()` `null`.
 
 Tell your Apptopia contact once a test build is running so they can confirm data is arriving.
 
 ## Permissions added to your manifest
 
 Merged automatically from the SDK's AAR: `PACKAGE_USAGE_STATS`, `INTERNET`, `ACCESS_NETWORK_STATE`,
-`RECEIVE_BOOT_COMPLETED`, `READ_PHONE_STATE`.
+`READ_PHONE_STATE`, plus what AndroidX WorkManager declares for its own scheduling
+(`RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `FOREGROUND_SERVICE`). The optional SDK features Apptopia can turn
+on in your config file (network and storage usage, device profile) need no additional permission.
 
 `READ_PHONE_STATE` is optional (used only for the cellular network type, and only if already granted).
 To remove it, enable **Custom Main Manifest** in Publishing Settings and add to
@@ -165,7 +194,8 @@ To remove it, enable **Custom Main Manifest** in Publishing Settings and add to
 ## Data collection and licence
 
 Read the [data collection disclosure](../../DATA_COLLECTION_EXTERNAL.md) for your privacy policy and
-Play Data safety form. Licence terms are in the main [README](../../README.md).
+Play Data safety form. What your config file turns on (Play Integrity is on by default; network usage,
+storage usage and the device profile are off unless agreed with Apptopia) changes what you must disclose. Licence terms are in the main [README](../../README.md).
 
 ## Known limitations of this sample
 

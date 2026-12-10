@@ -6,7 +6,7 @@ using UnityEngine;
 /// Demo screen for the AppInsights SDK. It is intentionally plain (legacy IMGUI, no prefabs)
 /// so the integration steps are easy to read:
 ///
-///   1. Init once per launch with your partner credentials and the current consent.
+///   1. Init once per launch with the partner config file and the current consent.
 ///   2. Let the user grant "Usage access" in system Settings.
 ///   3. After the app regains focus, tell the SDK to re-check the permission.
 ///   4. Report consent changes with SetConsent.
@@ -16,16 +16,17 @@ using UnityEngine;
 /// </summary>
 public class AppInsightsSample : MonoBehaviour
 {
-    // Replace with the values Apptopia sent you. Do not commit real keys to a public repo.
-    private const string PartnerId = "PUT_YOUR_PARTNER_ID";
-    private const string PartnerKey = "PUT_YOUR_KEY";
+    // The partner config file Apptopia issued for this app's package name, copied to
+    // Assets/StreamingAssets/panel_config.bin. It is a credential: do not commit it to a public repo.
+    private const string ConfigFile = AppInsights.DefaultConfigFile;
 
-    // The consent decision must survive relaunches: Init() with the same credentials refreshes
-    // the SDK's consent flag, so passing a stale `false` would withdraw consent on every start.
+    // The consent decision must survive relaunches: a repeat Init() refreshes the SDK's consent
+    // flag, so passing a stale `false` would withdraw consent on every start.
     private const string ConsentPrefKey = "appinsights_consent";
 
     private bool _consent;              // what the user has agreed to in this demo
     private bool _initialized;
+    private string _configError;        // null once the SDK accepted the config file
     private string _stateJson = "{}";
     private readonly List<string> _log = new List<string>();
     private Vector2 _logScroll;
@@ -56,15 +57,19 @@ public class AppInsightsSample : MonoBehaviour
 
     private void Initialize()
     {
-        AppInsights.Init(PartnerId, PartnerKey, _consent);
+        _configError = AppInsights.Init(_consent, ConfigFile);
+        // A rejected file still leaves the SDK on the file a previous launch accepted, if any, so the
+        // other calls stay safe either way.
         _initialized = true;
-        Log("Init(consent=" + _consent + ")");
+        Log("Init(consent=" + _consent + ") = " + (_configError ?? "OK"));
         RefreshState();
     }
 
     private void RefreshState()
     {
-        _stateJson = AppInsights.GetStateJson();
+        _stateJson = AppInsights.GetStateJson()
+                     + "\nconfigValid=" + AppInsights.IsConfigValid()
+                     + "  configError=" + (AppInsights.GetConfigError() ?? "none");
     }
 
     private void Log(string message)
@@ -103,7 +108,12 @@ public class AppInsightsSample : MonoBehaviour
             RefreshState();
         }
 
-        if (GUILayout.Button("Init again (same credentials)", Button()))
+        if (_configError != null)
+        {
+            GUILayout.Label("<color=red><b>Config file rejected:</b> " + _configError + "</color>", RichLabel());
+        }
+
+        if (GUILayout.Button("Init again (same config file)", Button()))
         {
             Initialize();
         }

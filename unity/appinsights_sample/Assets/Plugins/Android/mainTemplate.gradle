@@ -6,11 +6,9 @@ apply from: '../shared/common.gradle'
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     // AppInsights SDK - begin
-    implementation 'com.appinsights:appinsights:1.0.10'
-    // The SDK's POM declares no dependencies; these are its runtime requirements.
-    implementation 'androidx.work:work-runtime-ktx:2.7.1'
-    implementation 'androidx.core:core-ktx:1.10.1'
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+    // Use the group Apptopia gave you (each partner has its own); the SDK's POM brings its
+    // dependencies (WorkManager, coroutines, core-ktx, Play Integrity, Kotlin stdlib) transitively.
+    implementation 'com.appinsights:appinsights:1.2.3'
     // AppInsights SDK - end
 **DEPS**}
 

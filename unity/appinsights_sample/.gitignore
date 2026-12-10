@@ -40,3 +40,7 @@ crashlytics-build.properties
 
 # Unity IL2CPP/CMake temp
 /.utmp/
+
+# AppInsights partner config file: a credential, never commit it
+/Assets/StreamingAssets/panel_config.bin
+/Assets/StreamingAssets/panel_config.bin.meta

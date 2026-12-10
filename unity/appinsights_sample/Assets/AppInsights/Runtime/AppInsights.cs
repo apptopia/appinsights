@@ -11,7 +11,8 @@ using UnityEngine;
 /// after a call may not reflect it yet.
 ///
 /// Call these methods from Unity's main thread. They never throw: a failing Java call is
-/// logged as a warning and the method returns its fallback value.
+/// logged as a warning and the method returns its fallback value. Init reports a rejected
+/// partner config file through its return value (and an error log) instead of throwing.
 /// On non-Android platforms and in the Editor every method is a logged no-op.
 /// </summary>
 public static class AppInsights
@@ -21,32 +22,71 @@ public static class AppInsights
 
     private const string Tag = "[AppInsights] ";
 
+    /// <summary>Default name of the partner config file under Assets/StreamingAssets.</summary>
+    public const string DefaultConfigFile = "panel_config.bin";
+
     /// <summary>
-    /// Initializes the SDK. Call once per app launch, as early as possible (for example in
-    /// the Awake() of a script in your first scene). Safe to call again; repeated calls with
-    /// the same credentials only refresh the consent flag, so always pass the user's current
-    /// decision.
+    /// Initializes the SDK with the partner config file Apptopia issued for your app. Put the file
+    /// in <c>Assets/StreamingAssets</c> (Unity packs that folder into the APK's assets) and pass its
+    /// name. Call once per app launch, as early as possible (for example in the Awake() of a script
+    /// in your first scene). Safe to call again; a repeat call only refreshes the consent flag, so
+    /// always pass the user's current decision.
     /// </summary>
-    /// <param name="partnerId">Partner ID provided by Apptopia.</param>
-    /// <param name="partnerKey">Partner key provided by Apptopia.</param>
     /// <param name="consent">Whether the user has consented to data collection.</param>
-    public static void Init(string partnerId, string partnerKey, bool consent)
+    /// <param name="configFile">File name under Assets/StreamingAssets.</param>
+    /// <returns>
+    /// null when the SDK accepted the file; otherwise why it was rejected (for example
+    /// <c>APP_ID_MISMATCH: ...</c> when this build's package name is not on the file). A rejection
+    /// depends only on the file, the package name and the SDK version, never on the device, so
+    /// launch every build variant you ship once and check this value. Also logged as an error.
+    /// </returns>
+    public static string Init(bool consent, string configFile = DefaultConfigFile)
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
         try
         {
             using (var context = GetContext())
             {
-                if (context == null) return;
-                Bridge.CallStatic("init", context, partnerId, partnerKey, consent);
+                if (context == null) return Rejected(nameof(Init), "no Android context");
+                return Rejected(nameof(Init), Bridge.CallStatic<string>("init", context, configFile, consent));
             }
         }
         catch (Exception e)
         {
             Fail(nameof(Init), e);
+            return e.Message;
         }
 #else
         NotAvailable(nameof(Init));
+        return null;
+#endif
+    }
+
+    /// <summary>
+    /// Same as <see cref="Init(bool, string)"/> with the config file's bytes passed in, for when you
+    /// bundle it another way: a TextAsset (rename the file to <c>panel_config.bytes</c> and pass
+    /// <c>textAsset.bytes</c>), an asset bundle, or a build with "Split Application Binary" on,
+    /// which moves StreamingAssets out of the APK.
+    /// </summary>
+    public static string Init(bool consent, byte[] config)
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var context = GetContext())
+            {
+                if (context == null) return Rejected(nameof(Init), "no Android context");
+                return Rejected(nameof(Init), Bridge.CallStatic<string>("initWithBytes", context, config, consent));
+            }
+        }
+        catch (Exception e)
+        {
+            Fail(nameof(Init), e);
+            return e.Message;
+        }
+#else
+        NotAvailable(nameof(Init));
+        return null;
 #endif
     }
 
@@ -153,8 +193,60 @@ public static class AppInsights
     }
 
     /// <summary>
+    /// Why the last <see cref="Init(bool, string)"/> rejected its config file, or null.
+    /// </summary>
+    public static string GetConfigError()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var context = GetContext())
+            {
+                if (context == null) return null;
+                string error = Bridge.CallStatic<string>("getConfigError", context);
+                return string.IsNullOrEmpty(error) ? null : error;
+            }
+        }
+        catch (Exception e)
+        {
+            Fail(nameof(GetConfigError), e);
+            return null;
+        }
+#else
+        NotAvailable(nameof(GetConfigError));
+        return null;
+#endif
+    }
+
+    /// <summary>
+    /// True once the SDK runs on a verified config file in this process. Stays true when a later
+    /// Init rejects a new file, because the SDK keeps the file it last accepted.
+    /// </summary>
+    public static bool IsConfigValid()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var context = GetContext())
+            {
+                if (context == null) return false;
+                return Bridge.CallStatic<bool>("isConfigValid", context);
+            }
+        }
+        catch (Exception e)
+        {
+            Fail(nameof(IsConfigValid), e);
+            return false;
+        }
+#else
+        NotAvailable(nameof(IsConfigValid));
+        return false;
+#endif
+    }
+
+    /// <summary>
     /// Current SDK state as a JSON string, e.g.
-    /// <c>{"initCompleted":true,"jobScheduled":true,"permissionAcquired":false,"version":"1.0.10","consent":false}</c>.
+    /// <c>{"initCompleted":true,"jobScheduled":true,"permissionAcquired":false,"version":"1.2.3","consent":false}</c>.
     /// Returns "{}" when the SDK is not available.
     /// </summary>
     public static string GetStateJson()
@@ -222,6 +314,15 @@ public static class AppInsights
             }
             return context;
         }
+    }
+
+    private static string Rejected(string method, string reason)
+    {
+        // The bridge returns null on success; treat an empty string the same in case a Unity version
+        // marshals a null jstring as "".
+        if (string.IsNullOrEmpty(reason)) return null;
+        Debug.LogError(Tag + method + "(): SDK not initialized: " + reason);
+        return reason;
     }
 
     private static void Fail(string method, Exception e)
