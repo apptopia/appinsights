@@ -147,7 +147,7 @@ For successful operation, all boolean properties should return true and `configE
 Devices already in the field switch over on the first `init()` with the file. No data is lost and no re-consent is needed: users who consented on an earlier version keep their consent.
 
 
-**Legal & License Information**
+## **Legal & License Information**
 
 The Appinsight SDK is licensed under the following terms:
 
