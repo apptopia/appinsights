@@ -15,12 +15,14 @@ With the PACKAGE_USAGE_STATS permission, the Appinsight SDK collects and transmi
 
 ## **System Requirements**
 
-* Android 7 or higher (minSdk=24)  
-* Required Permissions:  
-  * PACKAGE\_USAGE\_STATS  
-  * INTERNET  
+* Android 7 or higher (minSdk=24)
+* Permissions, merged from the SDK's own manifest (nothing to add to yours):
+  * PACKAGE\_USAGE\_STATS: the user grants it in Settings > Usage access
+  * INTERNET
   * ACCESS\_NETWORK\_STATE
-  * RECEIVE\_BOOT\_COMPLETED
+  * READ\_PHONE\_STATE (optional)
+
+*This README describes SDK 1.2.3. If your app runs 1.0.x, see [Updating from 1.0.x](#updating-from-10x).*
 
 ## **Installation**
 
@@ -37,17 +39,24 @@ repositories {
 ```
 
 
-**Add the following dependencies to your project:**
+**Add the SDK to your project:**
 
 ```
-implementation 'com.appinsights:appinsights:latest.version' // primary SDK
- 
-// dependencies
-implementation 'android.work:work-runtime-ktx:2.7.1' 
-implementation 'androidx.core:core-ktx:1.10.1'
+implementation 'com.appinsights:appinsights:1.2.3'
 ```
 
+That one line is the whole dependency setup: the SDK brings its own dependencies (WorkManager, Kotlin coroutines, `core-ktx` and Google's Play Integrity library).
 
+The Maven group can be different for your app: for some partners Apptopia publishes the SDK under a group and package of their own, and tells them which. In that case use your group in the line above and your package in the `import` lines below.
+
+## **Partner config file**
+
+The SDK is configured with one small binary file that Apptopia issues for your app. It replaces the `partnerId` and `partnerKey` strings of 1.0.x and carries your credentials and settings, encrypted and signed.
+
+* **Treat it as a credential.** Keep it in your private repository, never in a public one, and ask us for a new file if it leaks.
+* **Bundle it with your app**, in either place:
+  * `src/main/res/raw/panel_config.bin`, opened with `resources.openRawResource(R.raw.panel_config)`
+  * `src/main/assets/panel_config.bin`, opened with `assets.open("panel_config.bin")`
 
 ## **Implementation**
 
@@ -58,15 +67,15 @@ import com.appinsights.PanelSDK
 
 PanelSDK.init(
     applicationContext,
-    partnerId,    // Provided by our business unit
-    partnerKey,   // Provided by our business unit
-    consent       // User consent for data collection
+    resources.openRawResource(R.raw.panel_config),   // The config file issued by Apptopia
+    consent                                          // User consent for data collection
 )
 
 ```
 
+The SDK reads the file to the end and closes it. Call `init()` on every process start. It makes no network request.
 
-If the user changes their consent during app usage, you must notify the SDK. Call this method every time the consent status changes.
+The SDK assumes no consent until your app gives it, so pass the user's actual choice. If the user changes their consent during app usage, you must notify the SDK. Call this method every time the consent status changes.
 ```
 import com.appinsights.PanelSDK
 
@@ -81,26 +90,37 @@ PanelSDK.setConsent(
 
 * Initialize Early: Call PanelSDK.init() as early as possible in your application lifecycle, preferably in Application.onCreate()
 
-* Handle Permissions: Implement the `PACKAGE_USAGE_STATS` permission request in accordance with Google platform guidelines. 
+* Handle Permissions: Implement the `PACKAGE_USAGE_STATS` permission request in accordance with Google platform guidelines.
 
-* Verify Installation: Optionally check the return state using `PanelSDK.getState()` after initialization
+* Verify Installation: Optionally check the return state using `PanelSDK.getState(context)` after initialization
 
-* Error Recovery: Implement validation of arguments before calling init  
-
-
-## **Configuration**
-
-The SDK offers a single configuration option:
-
-* **Debug Mode:** Controls log verbosity without affecting core functionality
 
 ## **Error Handling**
 
-The SDK implements internal error handling to prevent exceptions from propagating to the host application. All errors are handled silently within the SDK.
+The SDK implements internal error handling to prevent exceptions from propagating to the host application. Errors are handled silently within the SDK, with one exception: the config file.
+
+`PanelSDK.init()` verifies the file on the thread you call it from and throws `IllegalArgumentException` with the reason when it rejects the file, in every build type. A rejection never depends on the device or the user, so a problem shows up the first time you launch a build. If you call `init()` in `Application.onCreate()`, catch the exception so that a wrong file cannot crash the app:
+
+```
+try {
+    PanelSDK.init(applicationContext, resources.openRawResource(R.raw.panel_config), consent)
+} catch (e: IllegalArgumentException) {
+    Log.e("MyApp", "AppInsights config rejected: ${e.message}")
+}
+```
+
+The most common reasons:
+
+| Reason | Meaning | Fix |
+|---|---|---|
+| `APP_ID_MISMATCH` | This build's `applicationId` is not on the file | Ask Apptopia for a file that lists it |
+| `MALFORMED` / `READ_FAILED` | Not a config file, or a damaged copy | Copy the original file again, as binary |
+| `BAD_SIGNATURE` | The file was altered or was not issued by Apptopia | Use the file exactly as received |
+| `SDK_TOO_OLD` | The file turns on something this SDK version does not have | Update the SDK to the version named in the message |
 
 ## **SDK Monitoring & Testing**
 
-Monitor the SDK's state using PanelSDK.getState(), which returns a PanelSDKState object with the following properties:
+Monitor the SDK's state using PanelSDK.getState(context), which returns a PanelSDKState object with the following properties:
 
 ```
 data class PanelSDKState(
@@ -108,12 +128,23 @@ data class PanelSDKState(
     val jobScheduled: Boolean,       // Background job scheduling status
     val permissionAcquired: Boolean, // Required permissions status
     val version: String,             // SDK library version
-    val consent: Boolean             // Current user consent status
+    val consent: Boolean,            // Current user consent status
+    val configValid: Boolean,        // The SDK is running on a verified config file
+    val configError: String?         // Why the last init() rejected its file, or null
 )
 
 ```
 
-For successful operation, all bullean properties should return true.
+For successful operation, all boolean properties should return true and `configError` should be null.
+
+## **Updating from 1.0.x**
+
+1. Ask Apptopia for the config file for your app and bundle it (see Partner config file).
+2. Change the `init()` call: it takes the file instead of `partnerId` and `partnerKey`. The two-string `init()` no longer exists.
+3. Change the SDK dependency line to version 1.2.3 (see Installation).
+4. Catch `IllegalArgumentException` around `init()` (see Error Handling).
+
+Devices already in the field switch over on the first `init()` with the file. No data is lost and no re-consent is needed: users who consented on an earlier version keep their consent.
 
 
 **Legal & License Information**
